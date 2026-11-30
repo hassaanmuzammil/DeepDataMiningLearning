@@ -75,8 +75,9 @@ def summarize(df: pd.DataFrame, metric: str, baseline: str | None) -> pd.DataFra
         f"{metric}_mean": g[metric].mean(),
         f"{metric}_std": g[metric].std(ddof=1),
         "params_M": g["params"].first() / 1e6,
-        "train_min": g["train_time_sec"].mean() / 60,
     })
+    if "train_time_sec" in df:                   # eval-only runs (finetune eval_bpb) have no training time
+        out["train_min"] = g["train_time_sec"].mean() / 60
     if "artifact_bytes" in df:
         out["artifact_MB"] = g["artifact_bytes"].mean() / 1e6
     if baseline and baseline in out.index:
@@ -102,7 +103,7 @@ def plot(df: pd.DataFrame, curves: pd.DataFrame, summary: pd.DataFrame, metric: 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    if len(curves):
+    if len(curves) and {"bpb", "train_tokens"} <= set(curves.columns):   # fine-tuning runs log other metrics
         fig, ax = plt.subplots(figsize=(8, 5))
         for name, c in curves.groupby("name", sort=False):
             m = c.groupby("train_tokens")["bpb"].agg(["mean", "std"]).reset_index()
@@ -153,14 +154,15 @@ def main(argv=None):
     df.to_csv(out_dir / "summary.csv", index=False)
     summary = summarize(df, metric, args.baseline if args.baseline in set(df.name) else None)
     pd.set_option("display.width", 200)
-    print(f"\nmetric = {metric}  (lower is better)\n")
+    lower = any(k in metric for k in ("bpb", "nll", "loss", "ppl"))
+    print(f"\nmetric = {metric}  ({'lower' if lower else 'higher'} is better)\n")
     print(summary.to_string(float_format=lambda v: f"{v:.4f}"))
     within = df.groupby("name")[metric].std(ddof=1).dropna()
     if len(within):
-        print(f"\nseed noise floor: median within-experiment std = {within.median():.4f} bpb "
+        print(f"\nseed noise floor: median within-experiment std = {within.median():.4f} "
               f"(differences below ~2x this are not trustworthy without more seeds)")
     with open(out_dir / "summary.md", "w") as f:
-        f.write(f"metric: `{metric}` (lower is better)\n\n")
+        f.write(f"metric: `{metric}` ({'lower' if lower else 'higher'} is better)\n\n")
         try:
             f.write(summary.to_markdown(floatfmt=".4f"))
         except ImportError:                      # `tabulate` not installed

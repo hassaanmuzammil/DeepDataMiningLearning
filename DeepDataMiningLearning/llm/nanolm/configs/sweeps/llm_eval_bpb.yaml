@@ -1,0 +1,18 @@
+# FineWeb bits-per-byte of small pretrained models (part2/P1_eval_bpb.yaml, one run per model).
+#   python -m nanolm.sweep --sweep nanolm/configs/sweeps/llm_eval_bpb.yaml
+# eval_bpb is deterministic up to GPU kernels, so one seed is enough. fp32 so that no number depends on bf16.
+name: llm_eval_bpb
+entry: finetune
+base: ../part2/P1_eval_bpb.yaml
+seeds: [1337]
+common:
+  model.dtype: fp32
+runs:
+  - {name: gpt2,               overrides: {model.name: gpt2}}
+  - {name: SmolLM2-135M,       overrides: {model.name: HuggingFaceTB/SmolLM2-135M}}
+  - {name: SmolLM2-360M,       overrides: {model.name: HuggingFaceTB/SmolLM2-360M}}
+  - {name: Qwen2.5-0.5B,       overrides: {model.name: Qwen/Qwen2.5-0.5B}}
+  - {name: Qwen3-0.6B-Base,    overrides: {model.name: Qwen/Qwen3-0.6B-Base}}
+  - {name: Qwen3.5-0.8B-Base,  overrides: {model.name: Qwen/Qwen3.5-0.8B-Base}}
+  - {name: SmolLM2-360M-Instruct, overrides: {model.name: HuggingFaceTB/SmolLM2-360M-Instruct}}
+  - {name: Qwen2.5-0.5B-Instruct, overrides: {model.name: Qwen/Qwen2.5-0.5B-Instruct}}

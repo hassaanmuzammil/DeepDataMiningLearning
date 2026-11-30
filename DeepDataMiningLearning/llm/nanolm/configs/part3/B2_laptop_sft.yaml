@@ -1,0 +1,25 @@
+# Alignment tax of SFT. The SFT adapters from sweeps/llm_sft_size.yaml on the benchmarks of B2_laptop_extended.yaml
+# (same task groups as B2_laptop.yaml); results go to the same directory (name: small_models), next to the
+# SmolLM2-360M base results they are compared with.
+#   python -m nanolm.benchmarks run -c nanolm/configs/part3/B2_laptop_sft.yaml
+name: small_models
+out_dir: outputs/nanolm/benchmarks
+batch_size: 8
+log_samples: true      # per-question results, for paired before/after differences
+device: auto
+models:
+  - {name: SmolLM2-360M+SFT-n500-s1337, hf: HuggingFaceTB/SmolLM2-360M, dtype: float32, peft: outputs/nanolm/sweeps/llm_sft_size/n500_s1337/adapter}
+  - {name: SmolLM2-360M+SFT-n500-s42, hf: HuggingFaceTB/SmolLM2-360M, dtype: float32, peft: outputs/nanolm/sweeps/llm_sft_size/n500_s42/adapter}
+  - {name: SmolLM2-360M+SFT-n2000-s1337, hf: HuggingFaceTB/SmolLM2-360M, dtype: float32, peft: outputs/nanolm/sweeps/llm_sft_size/n2000_s1337/adapter}
+  - {name: SmolLM2-360M+SFT-n2000-s42, hf: HuggingFaceTB/SmolLM2-360M, dtype: float32, peft: outputs/nanolm/sweeps/llm_sft_size/n2000_s42/adapter}
+  - {name: SmolLM2-360M+SFT-n8000-s1337, hf: HuggingFaceTB/SmolLM2-360M, dtype: float32, peft: outputs/nanolm/sweeps/llm_sft_size/n8000_s1337/adapter}
+  - {name: SmolLM2-360M+SFT-n8000-s42, hf: HuggingFaceTB/SmolLM2-360M, dtype: float32, peft: outputs/nanolm/sweeps/llm_sft_size/n8000_s42/adapter}
+task_groups:
+  knowledge:
+    tasks: [arc_easy, arc_challenge, hellaswag, mmlu]
+    num_fewshot: 0
+    limit: 300
+  math:
+    tasks: [gsm8k]
+    num_fewshot: 5
+    limit: 100

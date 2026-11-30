@@ -1,0 +1,14 @@
+# DPO beta sweep. LoRA r=16 DPO of Qwen2.5-0.5B-Instruct on UltraFeedback pairs with a
+# quality gap >= 2, beta in {0.05, 0.1, 0.5}, 2 seeds; 200 held-out pairs from the test split.
+#   python -m nanolm.sweep --sweep nanolm/configs/sweeps/llm_dpo_beta.yaml
+name: llm_dpo_beta
+entry: finetune
+base: ../part2/P3_dpo.yaml
+seeds: [1337, 42]
+common:
+  model.dtype: fp32
+  data.n_val: 200
+runs:
+  - {name: beta0.05, overrides: {train.dpo_beta: 0.05}}
+  - {name: beta0.1,  overrides: {train.dpo_beta: 0.1}}
+  - {name: beta0.5,  overrides: {train.dpo_beta: 0.5}}

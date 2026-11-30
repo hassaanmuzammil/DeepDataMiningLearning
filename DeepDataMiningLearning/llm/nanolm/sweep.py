@@ -12,6 +12,7 @@ Sweep YAML:
         overrides: {model.mlp: leaky_relu2}
     grid:                          # optional cartesian product, expanded into extra runs
       model.n_layers: [6, 9]
+    entry: finetune                # optional: run nanolm.finetune (SFT / DPO / eval_bpb) instead of nanolm.train
 
     python -m nanolm.sweep --sweep nanolm/configs/sweeps/golf_ablation.yaml            # sequential
     python -m nanolm.sweep --sweep ... --gpus 0,1,2,3                                 # 1 run per GPU
@@ -34,7 +35,7 @@ from pathlib import Path
 
 import yaml
 
-from .config import load_config
+from .config import FTRunConfig, RunConfig, load_config
 
 
 def expand_runs(spec: dict) -> list[dict]:
@@ -56,7 +57,11 @@ def plan(sweep_path: str, only: list[str] | None = None, extra: list[str] | None
     base = str((sweep_path.parent / spec["base"]).resolve())
     common = spec.get("common") or {}
     seeds = seeds or spec.get("seeds") or [1337]
-    probe = load_config(base)
+    entry = spec.get("entry", "train")
+    if entry not in ("train", "finetune"):
+        raise ValueError(f"sweep entry must be train or finetune, not {entry!r}")
+    cls = FTRunConfig if entry == "finetune" else RunConfig
+    probe = load_config(base, cls=cls)
     root = (Path(spec.get("out_dir") or probe.out_dir) / "sweeps" / spec["name"]).resolve()
     jobs = []
     for run in expand_runs(spec):
@@ -68,8 +73,9 @@ def plan(sweep_path: str, only: list[str] | None = None, extra: list[str] | None
             args = [f"{k}={json.dumps(v)}" for k, v in ov.items()] + list(extra or [])
             args += [f"name={run['name']}", f"seed={seed}", f"run_dir={run_dir}",
                      f"tags={json.dumps([spec['name']])}"]
-            load_config(base, args)          # validate every config BEFORE launching anything
-            jobs.append({"name": run["name"], "seed": seed, "run_dir": run_dir, "config": base, "args": args})
+            load_config(base, args, cls=cls)  # validate every config BEFORE launching anything
+            jobs.append({"name": run["name"], "seed": seed, "run_dir": run_dir, "config": base, "args": args,
+                         "entry": entry})
     root.mkdir(parents=True, exist_ok=True)
     (root / "sweep.yaml").write_text(sweep_path.read_text())
     return {"root": root, "spec": spec}, jobs
@@ -86,7 +92,7 @@ def launch(job: dict, gpu: str | None) -> subprocess.Popen:
         env["CUDA_VISIBLE_DEVICES"] = gpu
     job["run_dir"].mkdir(parents=True, exist_ok=True)
     log = open(job["run_dir"] / "stdout.log", "w")
-    cmd = [sys.executable, "-m", f"{__package__}.train", "--config", job["config"], *job["args"]]
+    cmd = [sys.executable, "-m", f"{__package__}.{job.get('entry', 'train')}", "--config", job["config"], *job["args"]]
     return subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT)
 
 
@@ -151,7 +157,9 @@ def main(argv=None):
                     if ok:
                         m = json.loads((job["run_dir"] / "metrics.json").read_text())
                         extra = f" | quant_bpb {m['quant_val_bpb']:.4f}" if "quant_val_bpb" in m else ""
-                        print(f"[sweep] done  {job['name']} s{job['seed']} | val_bpb {m['val_bpb']:.4f}{extra} "
+                        key = next((k for k in ("val_bpb", "after_val_response_nll", "after_val_reward_acc") if k in m), None)
+                        res = f"{key} {m[key]:.4f}" if key else "no metric"
+                        print(f"[sweep] done  {job['name']} s{job['seed']} | {res}{extra} "
                               f"| {(time.time() - t0) / 60:.1f} min elapsed")
                     else:
                         failed.append(job)

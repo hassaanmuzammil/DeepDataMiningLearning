@@ -1,0 +1,17 @@
+# SFT training-set size study. LoRA r=16 SFT of SmolLM2-360M (base) on Alpaca,
+# n_train in {500, 2000, 8000}, 2 seeds. The step budget is fixed (250 steps x 16 examples = 4,000
+# examples), so the three sizes see the data 8x / 2x / 0.5x. The 200 held-out examples are the same
+# for every run (data selection is seeded by the data, not by `seed`).
+#   python -m nanolm.sweep --sweep nanolm/configs/sweeps/llm_sft_size.yaml
+name: llm_sft_size
+entry: finetune
+base: ../part2/P2_sft_alpaca.yaml
+seeds: [1337, 42]
+common:
+  model.dtype: fp32
+  data.n_val: 200
+  train.eval_every: 25
+runs:
+  - {name: n500,  overrides: {data.n_train: 500}}
+  - {name: n2000, overrides: {data.n_train: 2000}}
+  - {name: n8000, overrides: {data.n_train: 8000}}

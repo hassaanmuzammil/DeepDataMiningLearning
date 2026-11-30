@@ -63,6 +63,8 @@ def jobs_for(cfg: dict) -> list[dict]:
                 cmd += ["--limit", str(g["limit"])]
             if m.get("chat") and g.get("use_chat_template", False):
                 cmd += ["--apply_chat_template"] + (["--fewshot_as_multiturn"] if g.get("num_fewshot") else [])
+            if g.get("log_samples", cfg.get("log_samples", False)):   # per-question outputs (paired comparisons)
+                cmd += ["--log_samples"]
             if g.get("gen_kwargs"):
                 cmd += ["--gen_kwargs", g["gen_kwargs"]]
             dev = cfg.get("device", "auto")
@@ -145,7 +147,7 @@ def summary(root: str):
 
 
 # ============================================================== our own minimal scorers
-def mc_accuracy(model, tok, items, device) -> dict:
+def mc_accuracy(model, tok, items, device, records: list | None = None) -> dict:
     """Multiple-choice by log-likelihood (how lm_eval scores ARC/HellaSwag/MMLU/GPQA-zeroshot).
 
     For question q and choices c_1..c_K:   score_i = sum_t log p(c_i[t] | q, c_i[<t])
@@ -153,13 +155,16 @@ def mc_accuracy(model, tok, items, device) -> dict:
       acc_norm = mean[ argmax_i score_i / len(c_i) == label ]   (removes the bias toward short answers)
     len(c_i) counts the CHARACTERS of the choice text without the separating space, exactly as
     lm-evaluation-harness does; counting that one extra space changes ~2% of ARC-Easy answers.
+      acc_norm_tok = mean[ argmax_i score_i / n_tokens(c_i) == label ]   (per-token normalization)
     `items` = [{"context": str, "choices": [str, ...], "label": int}, ...]
+    If `records` is a list, one dict per item (scores, lengths, the three predictions) is appended to it.
     """
     import torch
-    hits, hits_norm = 0, 0
+    hits, hits_norm, hits_tok = 0, 0, 0
     model.eval()
+    argmax = lambda v: max(range(len(v)), key=v.__getitem__)
     for it in items:
-        scores, norms = [], []
+        scores, norms, tnorms, nch, ntk = [], [], [], [], []
         for ch in it["choices"]:
             # tokenize context+choice together (as lm_eval does), then score only the choice tokens
             full = tok(it["context"] + ch, add_special_tokens=False)["input_ids"]
@@ -170,9 +175,18 @@ def mc_accuracy(model, tok, items, device) -> dict:
             s = logp.gather(-1, ids[0, n_ctx:, None]).sum().item()
             scores.append(s)
             norms.append(s / len(ch.lstrip(" ")))
-        hits += int(max(range(len(scores)), key=scores.__getitem__) == it["label"])
-        hits_norm += int(max(range(len(norms)), key=norms.__getitem__) == it["label"])
-    return {"acc": hits / len(items), "acc_norm": hits_norm / len(items), "n": len(items)}
+            tnorms.append(s / (len(full) - n_ctx))
+            nch.append(len(ch.lstrip(" ")))
+            ntk.append(len(full) - n_ctx)
+        pred, pred_n, pred_t = argmax(scores), argmax(norms), argmax(tnorms)
+        hits += int(pred == it["label"])
+        hits_norm += int(pred_n == it["label"])
+        hits_tok += int(pred_t == it["label"])
+        if records is not None:
+            records.append({"label": it["label"], "loglik": scores, "n_chars": nch, "n_tokens": ntk,
+                            "pred": pred, "pred_norm": pred_n, "pred_norm_tok": pred_t})
+    n = len(items)
+    return {"acc": hits / n, "acc_norm": hits_norm / n, "acc_norm_tok": hits_tok / n, "n": n}
 
 
 def arc_items(split="test", subset="ARC-Easy") -> list[dict]:
@@ -188,7 +202,7 @@ def arc_items(split="test", subset="ARC-Easy") -> list[dict]:
     return out
 
 
-def crosscheck(model_name: str, limit: int = 0, dtype: str = "fp32"):
+def crosscheck(model_name: str, limit: int = 0, dtype: str = "fp32", dump: str = ""):
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
     dev = "cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu")
@@ -199,9 +213,16 @@ def crosscheck(model_name: str, limit: int = 0, dtype: str = "fp32"):
     if limit:
         items = items[:limit]
     t0 = time.time()
-    r = mc_accuracy(model, tok, items, dev)
+    recs = []
+    r = mc_accuracy(model, tok, items, dev, recs)
     print(f"[crosscheck] {model_name} ({dtype}) ARC-Easy test (n={r['n']}): acc {r['acc']:.4f}  acc_norm {r['acc_norm']:.4f}  "
           f"({time.time() - t0:.0f}s, our 60-line scorer)")
+    flips = sum(x["pred_norm"] != x["pred_norm_tok"] for x in recs)
+    print(f"[crosscheck] per-token normalization: acc_norm_tok {r['acc_norm_tok']:.4f}; "
+          f"{flips}/{r['n']} predictions differ from per-character acc_norm")
+    if dump:
+        Path(dump).parent.mkdir(parents=True, exist_ok=True)
+        Path(dump).write_text("".join(json.dumps({"doc_id": i, **x}) + "\n" for i, x in enumerate(recs)))
     return r
 
 
@@ -235,12 +256,13 @@ def main(argv=None):
     c.add_argument("model")
     c.add_argument("--limit", type=int, default=0)
     c.add_argument("--dtype", default="fp32", choices=["fp32", "bf16"])
+    c.add_argument("--dump", default="", help="write per-question scores/predictions to this .jsonl")
     args = ap.parse_args(argv)
     sys.stdout.reconfigure(line_buffering=True)
     if args.cmd == "run":
         run(args.config, args.slots, args.dry_run)
     elif args.cmd == "crosscheck":
-        crosscheck(args.model, args.limit, args.dtype)
+        crosscheck(args.model, args.limit, args.dtype, args.dump)
     else:
         summary(args.root)
 

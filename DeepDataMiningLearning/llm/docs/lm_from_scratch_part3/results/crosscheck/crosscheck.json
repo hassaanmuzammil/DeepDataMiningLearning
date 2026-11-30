@@ -1,0 +1,188 @@
+[
+ {
+  "model": "SmolLM2-360M",
+  "n": 300,
+  "acc_lm_eval": 0.6833333333333333,
+  "acc_ours": 0.6833333333333333,
+  "acc_norm_lm_eval": 0.6633333333333333,
+  "acc_norm_ours": 0.6633333333333333,
+  "pred_diff_acc": 0,
+  "pred_diff_acc_norm": 0,
+  "max_abs_loglik_diff": 8.7738037109375e-05,
+  "acc_norm_tok": 0.6233333333333333,
+  "flip_total": 76,
+  "flip_right_to_wrong": 35,
+  "flip_wrong_to_right": 23,
+  "flip_wrong_to_wrong": 18,
+  "chars_per_tok_all": 5.669342277699733,
+  "chars_per_tok_char_pick": 7.0170070061517436,
+  "chars_per_tok_tok_pick": 4.497291013080487,
+  "examples": [
+   {
+    "doc_id": 5,
+    "n_chars": [
+     6,
+     10,
+     11,
+     18
+    ],
+    "n_tokens": [
+     2,
+     2,
+     4,
+     3
+    ],
+    "loglik": [
+     -7.52,
+     -7.34,
+     -7.65,
+     -7.82
+    ],
+    "label": 2,
+    "pred_char": 3,
+    "pred_tok": 2
+   },
+   {
+    "doc_id": 8,
+    "n_chars": [
+     5,
+     9,
+     5,
+     6
+    ],
+    "n_tokens": [
+     2,
+     2,
+     2,
+     2
+    ],
+    "loglik": [
+     -16.37,
+     -13.56,
+     -8.69,
+     -11.84
+    ],
+    "label": 2,
+    "pred_char": 1,
+    "pred_tok": 2
+   },
+   {
+    "doc_id": 18,
+    "n_chars": [
+     6,
+     5,
+     14,
+     14
+    ],
+    "n_tokens": [
+     2,
+     1,
+     2,
+     3
+    ],
+    "loglik": [
+     -5.79,
+     -3.51,
+     -5.72,
+     -7.48
+    ],
+    "label": 1,
+    "pred_char": 2,
+    "pred_tok": 3
+   }
+  ]
+ },
+ {
+  "model": "Qwen2.5-0.5B",
+  "n": 300,
+  "acc_lm_eval": 0.5966666666666667,
+  "acc_ours": 0.5966666666666667,
+  "acc_norm_lm_eval": 0.57,
+  "acc_norm_ours": 0.57,
+  "pred_diff_acc": 0,
+  "pred_diff_acc_norm": 0,
+  "max_abs_loglik_diff": 8.0108642578125e-05,
+  "acc_norm_tok": 0.5533333333333333,
+  "flip_total": 90,
+  "flip_right_to_wrong": 35,
+  "flip_wrong_to_right": 30,
+  "flip_wrong_to_wrong": 25,
+  "chars_per_tok_all": 5.388279910084845,
+  "chars_per_tok_char_pick": 6.49292047458714,
+  "chars_per_tok_tok_pick": 4.2563636055302725,
+  "examples": [
+   {
+    "doc_id": 1,
+    "n_chars": [
+     14,
+     14,
+     13,
+     10
+    ],
+    "n_tokens": [
+     2,
+     2,
+     2,
+     3
+    ],
+    "loglik": [
+     -10.37,
+     -13.75,
+     -12.35,
+     -14.88
+    ],
+    "label": 1,
+    "pred_char": 0,
+    "pred_tok": 3
+   },
+   {
+    "doc_id": 2,
+    "n_chars": [
+     11,
+     10,
+     12,
+     11
+    ],
+    "n_tokens": [
+     2,
+     2,
+     2,
+     3
+    ],
+    "loglik": [
+     -14.66,
+     -16.64,
+     -12.69,
+     -16.89
+    ],
+    "label": 3,
+    "pred_char": 2,
+    "pred_tok": 3
+   },
+   {
+    "doc_id": 4,
+    "n_chars": [
+     50,
+     57,
+     56,
+     63
+    ],
+    "n_tokens": [
+     7,
+     9,
+     8,
+     10
+    ],
+    "loglik": [
+     -36.13,
+     -34.91,
+     -32.42,
+     -45.55
+    ],
+    "label": 1,
+    "pred_char": 2,
+    "pred_tok": 1
+   }
+  ]
+ }
+]

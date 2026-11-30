@@ -1,0 +1,32 @@
+# part3/B2_laptop.yaml with more models (5 base models <= 0.8B + 3 instruct models).
+#   python -m nanolm.benchmarks run -c nanolm/configs/part3/B2_laptop_extended.yaml
+# Same task groups, limits and fp32 as B2_laptop.yaml; ifeval added for the chat models (model cards report it).
+# Standard error of an accuracy p on n questions: sqrt(p(1-p)/n).
+name: small_models
+out_dir: outputs/nanolm/benchmarks
+batch_size: 8            # B2_laptop default; 32 runs out of memory on 16 GB (fp32 logits over 49k-248k vocabularies)
+log_samples: true      # per-question results, for paired before/after differences
+device: auto
+models:
+  - {name: SmolLM2-135M,          hf: HuggingFaceTB/SmolLM2-135M,          dtype: float32}
+  - {name: SmolLM2-360M,          hf: HuggingFaceTB/SmolLM2-360M,          dtype: float32}
+  - {name: Qwen2.5-0.5B,          hf: Qwen/Qwen2.5-0.5B,                   dtype: float32}
+  - {name: Qwen3-0.6B-Base,       hf: Qwen/Qwen3-0.6B-Base,                dtype: float32}
+  - {name: Qwen3.5-0.8B-Base,     hf: Qwen/Qwen3.5-0.8B-Base,              dtype: float32}
+  - {name: SmolLM2-360M-Instruct, hf: HuggingFaceTB/SmolLM2-360M-Instruct, dtype: float32, chat: true}
+  - {name: Qwen2.5-0.5B-Instruct, hf: Qwen/Qwen2.5-0.5B-Instruct,          dtype: float32, chat: true}
+  - {name: Qwen3.5-0.8B,          hf: Qwen/Qwen3.5-0.8B,                   dtype: float32, chat: true, extra_args: enable_thinking=False}
+task_groups:
+  knowledge:
+    tasks: [arc_easy, arc_challenge, hellaswag, mmlu]
+    batch_size: 2         # Qwen vocab 151k-248k: fp32 log_softmax over 8 long HellaSwag/MMLU sequences runs out of memory on 16 GB
+    num_fewshot: 0
+    limit: 300            # 300 per task; MMLU: 300 per subject (most subjects have fewer)
+  math:
+    tasks: [gsm8k]
+    num_fewshot: 5
+    limit: 100
+  ifeval:                 # chat models only, with their chat template (as the model cards do)
+    tasks: [ifeval]
+    chat_only: true
+    use_chat_template: true

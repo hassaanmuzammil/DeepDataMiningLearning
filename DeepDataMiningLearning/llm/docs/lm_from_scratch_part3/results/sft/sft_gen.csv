@@ -1,0 +1,5 @@
+model,n,stopped,mean_tokens,restarts_doc,markdown_bold,markdown_list,markdown_header,opener_certainly,apology_refusal
+base,100,0.03,253.74,0.78,0.02,0.13,0.29,0.0,0.01
+n2000_s1337,100,0.81,100.92,0.0,0.0,0.22,0.0,0.0,0.02
+n500_s1337,100,0.77,105.39,0.0,0.02,0.23,0.03,0.0,0.02
+n8000_s1337,100,0.81,102.01,0.0,0.01,0.21,0.0,0.0,0.0
