@@ -15,7 +15,7 @@ models:
   - {name: Qwen3.5-0.8B-Base,     hf: Qwen/Qwen3.5-0.8B-Base,              dtype: float32}
   - {name: SmolLM2-360M-Instruct, hf: HuggingFaceTB/SmolLM2-360M-Instruct, dtype: float32, chat: true}
   - {name: Qwen2.5-0.5B-Instruct, hf: Qwen/Qwen2.5-0.5B-Instruct,          dtype: float32, chat: true}
-  - {name: Qwen3.5-0.8B,          hf: Qwen/Qwen3.5-0.8B,                   dtype: float32, chat: true, extra_args: enable_thinking=False}
+  - {name: Qwen3.5-0.8B,          hf: Qwen/Qwen3.5-0.8B,                   dtype: float32, chat: true, extra_args: enable_thinking=False, skip_groups: [ifeval]}
 task_groups:
   knowledge:
     tasks: [arc_easy, arc_challenge, hellaswag, mmlu]

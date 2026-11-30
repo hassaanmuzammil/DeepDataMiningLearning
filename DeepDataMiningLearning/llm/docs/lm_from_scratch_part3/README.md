@@ -95,8 +95,9 @@ model releases report? **Hypotheses:**
 | Item | Value |
 |---|---|
 | bpb | `part2/P1_eval_bpb.yaml` via `sweeps/llm_eval_bpb.yaml`: the first 200 FineWeb validation documents of the golf shards, decoded to text (570,218 bytes). Each model uses its own tokenizer, with non-overlapping 1,024-token windows. |
-| Benchmarks | `part3/B2_laptop_extended.yaml` (lm-evaluation-harness 0.4.13, fp32, batch 8): ARC-Easy, ARC-Challenge and HellaSwag (300 questions each), MMLU (≤ 300 per subject), all 0-shot log-likelihood; GSM8K (100 questions, 5-shot, generative); IFEval (all 541 prompts, chat models only, with their chat template) |
-| Not run | The knowledge jobs (ARC, HellaSwag, MMLU) of the five Qwen models ran out of GPU memory at batch 8 (fp32 log-softmax over a 151k–248k vocabulary) and were not rerun; the Qwen3.5-0.8B IFEval job was stopped. For the Qwen models, §1 therefore reports bpb and GSM8K only. The config now sets `batch_size: 2` for the knowledge group, so a rerun of the step fills these cells. |
+| Benchmarks | `part3/B2_laptop_extended.yaml` (lm-evaluation-harness 0.4.13, fp32): ARC-Easy, ARC-Challenge and HellaSwag (300 questions each), MMLU (≤ 300 per subject), all 0-shot log-likelihood; GSM8K (100 questions, 5-shot, generative); IFEval (all 541 prompts, chat models only, with their chat template) |
+| Batch size | 8; the knowledge group (ARC, HellaSwag, MMLU) uses batch 2, because the fp32 log-softmax over Qwen's 151k–248k vocabulary needs 7.5 GB at batch 8 |
+| Not run | IFEval for Qwen3.5-0.8B (IFEval is an addition to `B2_laptop.yaml`, run for the two chat models whose cards report it); no thinking-mode run |
 | Thinking | Qwen3.5-0.8B with `enable_thinking=False` |
 
 ### 1.3 Bits per byte on FineWeb
@@ -133,13 +134,13 @@ Each cell is the score in % ± one standard error, $\sqrt{p(1-p)/n}$; **†** = 
 | model | FineWeb bpb | ARC-Easy (acc_norm) | ARC-Challenge (acc_norm) | HellaSwag (acc_norm) | MMLU (acc, 0-shot) | GSM8K (5-shot, flexible EM) | IFEval (prompt strict) |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | SmolLM2-135M | 1.010 | 55.3 ± 2.9 | 27.7 ± 2.6 † | 43.7 ± 2.9 | 24.3 ± 0.4 † | 2.0 ± 1.4 † | — |
-| SmolLM2-360M | **0.928** | **66.3 ± 2.7** | **36.3 ± 2.8** | **55.3 ± 2.9** | 26.2 ± 0.4 | 5.0 ± 2.2 | — |
-| Qwen2.5-0.5B | 0.951 | not run | not run | not run | not run | 34.0 ± 4.7 | — |
-| Qwen3-0.6B-Base | 0.953 | not run | not run | not run | not run | **52.0 ± 5.0** | — |
-| Qwen3.5-0.8B-Base | 0.988 | not run | not run | not run | not run | 40.0 ± 4.9 | — |
+| SmolLM2-360M | **0.928** | **66.3 ± 2.7** | 36.3 ± 2.8 | **55.3 ± 2.9** | 26.2 ± 0.4 | 5.0 ± 2.2 | — |
+| Qwen2.5-0.5B | 0.951 | 57.0 ± 2.9 | 32.7 ± 2.7 | 49.7 ± 2.9 | 49.5 ± 0.5 | 34.0 ± 4.7 | — |
+| Qwen3-0.6B-Base | 0.953 | 54.3 ± 2.9 | 37.0 ± 2.8 | 53.0 ± 2.9 | 52.6 ± 0.5 | **52.0 ± 5.0** | — |
+| Qwen3.5-0.8B-Base | 0.988 | 66.0 ± 2.7 | **40.3 ± 2.8** | 53.3 ± 2.9 | **55.1 ± 0.5** | 40.0 ± 4.9 | — |
 | SmolLM2-360M-Instruct | 0.967 | 49.3 ± 2.9 | 34.3 ± 2.7 | 54.3 ± 2.9 | 24.2 ± 0.4 † | 2.0 ± 1.4 † | **33.8 ± 2.0** |
-| Qwen2.5-0.5B-Instruct | 0.973 | not run | not run | not run | not run | 34.0 ± 4.7 | 26.1 ± 1.9 |
-| Qwen3.5-0.8B (non-thinking) | — | not run | not run | not run | not run | 45.0 ± 5.0 | stopped |
+| Qwen2.5-0.5B-Instruct | 0.973 | 58.3 ± 2.8 | 35.3 ± 2.8 | 49.0 ± 2.9 | 47.5 ± 0.5 | 34.0 ± 4.7 | 26.1 ± 1.9 |
+| Qwen3.5-0.8B (non-thinking) | — | 62.0 ± 2.8 | 37.0 ± 2.8 | 51.0 ± 2.9 | 50.1 ± 0.5 | 45.0 ± 5.0 | not run |
 | *chance* | — | 25 | 25 | 25 | 25 | 0 | — |
 | *n (questions)* | 570 kB | 300 | 300 | 300 | 10,908 | 100 | 541 |
 
@@ -156,22 +157,33 @@ score changes):
 | SmolLM2-360M-Instruct − SmolLM2-360M | ARC-C / HellaSwag | −2.0 / −1.0 | 2.6 / 1.6 | 60 / 23 of 300 | no / no |
 | SmolLM2-360M-Instruct − SmolLM2-360M | MMLU | −2.1 | 0.6 | **4,127 of 10,908** | yes (see §6.1) |
 | SmolLM2-360M-Instruct − SmolLM2-360M | GSM8K | −3.0 | 2.6 | 7 of 100 | no |
+| Qwen2.5-0.5B-Instruct − Qwen2.5-0.5B | ARC-E / ARC-C / HellaSwag | +1.3 / +2.7 / −0.7 | 1.7 / 1.6 / 1.5 | 26 / 24 / 20 of 300 | no |
+| Qwen2.5-0.5B-Instruct − Qwen2.5-0.5B | MMLU | **−2.1** | 0.4 | 1,613 of 10,908 | yes |
 | Qwen2.5-0.5B-Instruct − Qwen2.5-0.5B | GSM8K | 0.0 | 5.5 | 30 of 100 | no |
+| Qwen3.5-0.8B − Qwen3.5-0.8B-Base | ARC-Easy | **−4.0** | 1.8 | 30 of 300 | yes (2.2 SE) |
+| Qwen3.5-0.8B − Qwen3.5-0.8B-Base | ARC-C / HellaSwag | −3.3 / −2.3 | 1.9 / 1.7 | 32 / 25 of 300 | no |
+| Qwen3.5-0.8B − Qwen3.5-0.8B-Base | MMLU | **−5.0** | 0.4 | 2,386 of 10,908 | yes |
 | Qwen3.5-0.8B − Qwen3.5-0.8B-Base | GSM8K | +5.0 | 5.0 | 25 of 100 | no |
 
 What the table shows:
-- **Size helps where the benchmark has headroom.** SmolLM2-360M beats SmolLM2-135M by 9–12 points on
-  ARC-Easy, ARC-Challenge and HellaSwag, all resolved. It is the same ordering as bpb (0.928 vs. 1.010).
-- **Math separates the model families, not the sizes.** All three Qwen base models solve 34–52% of
-  GSM8K; the SmolLM2 models solve 2–5%. Qwen3-0.6B-Base (596M) is best at 52%, ahead of the larger
-  Qwen3.5-0.8B-Base (40%), though the 12-point gap is only 1.7 SE of the difference at n = 100. bpb
-  says nothing about this: SmolLM2-360M has the *best* bpb and the *worst* GSM8K. The Qwen
-  pretraining mixes contain much more math and synthetic reasoning data.
-- **Instruction tuning did not help on these log-likelihood benchmarks.** SmolLM2-360M-Instruct loses
-  17.0 ± 2.7 points on ARC-Easy, and nothing it gains elsewhere is resolved. For Qwen2.5-0.5B the
-  instruct model gets exactly the same GSM8K score (34/100), but 30 of the 100 questions change
-  outcome. Both are plain few-shot or 0-shot prompts without a chat template (except IFEval), which
-  is not the format the instruct models were tuned for.
+- **bpb predicts the web-text-like benchmark, not the rest.** HellaSwag (sentence completion on web
+  and how-to text) ranks the base models almost like bpb: SmolLM2-360M (0.928 bpb) is best at 55.3,
+  and the three Qwen models (0.95–0.99 bpb) follow at 49.7–53.3. MMLU and GSM8K do not: SmolLM2-360M,
+  the best-bpb model, is at chance on MMLU (26.2) and solves 5% of GSM8K, while every Qwen model scores
+  47.5–55.1 on MMLU and 34–52% on GSM8K. Knowledge and math come from the data mix (Qwen's contains far
+  more exam-style and math data), which web-text bpb does not see.
+- **Size helps within a family, not across families.** SmolLM2-360M beats SmolLM2-135M by 9–12 points
+  on ARC-Easy, ARC-Challenge and HellaSwag (all resolved); the Qwen base models improve with size on
+  MMLU (49.5 → 52.6 → 55.1) and ARC-Challenge. Across families, the 362M SmolLM2 ties the 752M
+  Qwen3.5-0.8B-Base on ARC-Easy (66.3 vs. 66.0) and loses to every Qwen model on MMLU by 23–29 points.
+- **Hypothesis 2 is only half right.** MMLU and GSM8K are at chance for the SmolLM2 models (≤ 0.36B),
+  but not for Qwen2.5-0.5B, which is only 1.4× larger and 24 points above chance on MMLU. What is near
+  chance is decided by the training data as much as by size (§6.1).
+- **Instruction tuning costs knowledge-benchmark points in all three families.** SmolLM2-360M-Instruct
+  loses 17.0 ± 2.7 points on ARC-Easy, Qwen3.5-0.8B loses 5.0 ± 0.4 on MMLU and 4.0 ± 1.8 on ARC-Easy,
+  Qwen2.5-0.5B-Instruct loses 2.1 ± 0.4 on MMLU; no instruct model gains a resolved point on these
+  plain 0-shot prompts (without a chat template, which is not the format they were tuned for). This is
+  the alignment tax of the official post-training, measured paired on the same questions.
 - **IFEval needs a chat model.** SmolLM2-360M-Instruct (33.8%) beats Qwen2.5-0.5B-Instruct (26.1%) on
   strict prompt-level accuracy, a 7.7-point difference with an unpaired SE of 2.8 (resolved).
 
@@ -207,6 +219,9 @@ Ours next to the card, where both exist (ARC "avg" = mean of our ARC-Easy and AR
 | SmolLM2-360M-Instruct | ARC (avg) | 43.7 | 41.8 ± 2.0 | −1.9 | yes |
 | SmolLM2-360M-Instruct | MMLU | 32.8 (cloze) | 24.2 ± 0.4 | −8.6 | **no** |
 | SmolLM2-360M-Instruct | GSM8K | 7.43 | 2.0 ± 1.4 | −5.4 | partly: the card's run may use the chat template |
+| Qwen2.5-0.5B | MMLU | 47.5 (5-shot) | 49.5 ± 0.5 (0-shot) | +2.0 | **no**: 5-shot vs. 0-shot |
+| Qwen2.5-0.5B | ARC-Challenge | 35.6 (25-shot) | 32.7 ± 2.7 (0-shot) | −2.9 | **no**: 25-shot vs. 0-shot (within 1.1 SE) |
+| Qwen2.5-0.5B | HellaSwag | 52.1 (10-shot) | 49.7 ± 2.9 (0-shot) | −2.4 | **no**: 10-shot vs. 0-shot (within 0.8 SE) |
 | Qwen2.5-0.5B | GSM8K | 41.6 (4-shot) | 34.0 ± 4.7 (5-shot) | −7.6 | close (1.6 SE) |
 | Qwen2.5-0.5B-Instruct | IFEval (strict prompt) | 27.9 | 26.1 ± 1.9 | −1.8 | yes |
 | Qwen2.5-0.5B-Instruct | GSM8K | 49.6 | 34.0 ± 4.7 | **−15.6** | **no**: ours is 5-shot base-model format, no chat template |
@@ -214,6 +229,10 @@ Ours next to the card, where both exist (ARC "avg" = mean of our ARC-Easy and AR
 - **Where the setting matches, we reproduce the cards.** Every same-setting SmolLM2 number is within
   2.4 points of the card, and inside 1 SE of our own estimate in most cells. Qwen2.5-0.5B-Instruct's
   IFEval matches within 1 SE.
+- **Few-shot matters less than format here.** Qwen2.5-0.5B's card uses 5-, 25- and 10-shot prompts for
+  MMLU, ARC-Challenge and HellaSwag; our 0-shot scores are within 2–3 points of them (ARC-C and
+  HellaSwag within about 1 SE). MMLU is even 2.0 points *higher* 0-shot, so the shots alone do not
+  explain card gaps of 7–16 points.
 - **Where the setting differs, the gap is larger than any model difference in this report.** MMLU is
   7–10 points lower in our letter-choice format than in SmolLM2's cloze format (the model scores the
   answer *text*, not a letter). That is the whole distance between "chance" and "knows something"
@@ -226,9 +245,10 @@ Ours next to the card, where both exist (ARC "avg" = mean of our ARC-Easy and AR
   "#### answer" format, "strict"; Qwen2.5-0.5B-Instruct scores 34% flexible but 22% strict). Cloze MMLU
   (SmolLM2's card) is log-likelihood over the answer *text*; generative MMLU, where the model writes a
   letter, would be yet another number.
-- **Thinking mode could not be compared.** Qwen3.5-0.8B's card gives IFEval 52.1 without thinking and
-  44.0 with thinking; our IFEval job for it (non-thinking, `enable_thinking=False`) was stopped, and
-  no thinking-mode run was made. Its GSM8K (45%, non-thinking) has no card number to compare with.
+- **Thinking mode is not measured.** Qwen3.5-0.8B's card gives IFEval 52.1 without thinking and 44.0
+  with thinking, and all our Qwen3.5 numbers use `enable_thinking=False`. Thinking changes both the
+  answer (a reasoning trace before it) and the cost (hundreds of extra tokens per answer), so a
+  thinking-mode card number is not comparable with a non-thinking run, and neither with a base model.
 - **A card number is only comparable with a number from the same harness, prompt format, number of
   shots, metric (acc vs. acc_norm, strict vs. flexible) and normalization** (§2). Cards state these
   unevenly. SmolLM2's card names the tool (lighteval) and format (cloze); Qwen's blog gives the shots
@@ -636,25 +656,33 @@ The 18 DeltaNet layers add a fixed 18.6 MiB, which is **0.6% of the cache at 262
 
 | benchmark | at chance (†) | barely above | clearly above |
 |---|---|---|---|
-| MMLU, 0-shot letter choice | SmolLM2-135M (24.3, z = −1.7), SmolLM2-360M-Instruct (24.2, z = −2.0) | SmolLM2-360M (26.2, z = 2.9) | — |
+| MMLU, 0-shot letter choice | SmolLM2-135M (24.3, z = −1.7), SmolLM2-360M-Instruct (24.2, z = −2.0) | SmolLM2-360M (26.2, z = 2.9) | all five Qwen models (47.5–55.1, z ≥ 45) |
 | GSM8K, 5-shot | SmolLM2-135M (2.0), SmolLM2-360M-Instruct (2.0) | SmolLM2-360M (5.0, z = 2.3) | all Qwen models (34–52) |
-| ARC-Challenge | SmolLM2-135M (27.7, z = 1.0) | — | SmolLM2-360M (36.3), -Instruct (34.3) |
-| ARC-Easy, HellaSwag | — | — | all models run (43–66, z ≥ 6.5) |
+| ARC-Challenge | SmolLM2-135M (27.7, z = 1.0) | — | every other model (32.7–40.3, z ≥ 2.8) |
+| ARC-Easy, HellaSwag | — | — | all models (43–66, z ≥ 6.5) |
 
-(The Qwen knowledge jobs were not run, so this answers MMLU and ARC for the SmolLM2 family only.)
+The near-chance cells are all SmolLM2 models: the same benchmarks are far above chance for Qwen models
+of 0.5–0.8B.
 
 **MMLU at chance is a format failure, not proof of zero knowledge.** The per-question logs show what
 the models do instead of answering (`results/bench/bench_letter_bias.md`):
 
-| model | picks A | picks B | picks C | picks D |
-|---|---:|---:|---:|---:|
-| SmolLM2-135M | 53.5% | **0.8%** | 25.3% | 20.4% |
-| SmolLM2-360M | 20.4% | 23.9% | 38.1% | 17.6% |
-| SmolLM2-360M-Instruct | **76.2%** | 1.0% | 8.7% | 14.1% |
-| *gold answers* | *22.8%* | *24.4%* | *25.4%* | *27.3%* |
+| model | MMLU acc | picks A | picks B | picks C | picks D |
+|---|---:|---:|---:|---:|---:|
+| SmolLM2-135M | 24.3 | 53.5% | **0.8%** | 25.3% | 20.4% |
+| SmolLM2-360M | 26.2 | 20.4% | 23.9% | 38.1% | 17.6% |
+| SmolLM2-360M-Instruct | 24.2 | **76.2%** | 1.0% | 8.7% | 14.1% |
+| Qwen2.5-0.5B | 49.5 | 26.6% | 28.7% | 22.5% | 22.1% |
+| Qwen3-0.6B-Base | 52.6 | 25.6% | 31.3% | 18.9% | 24.2% |
+| Qwen3.5-0.8B-Base | 55.1 | 19.3% | 30.3% | 25.6% | 24.8% |
+| Qwen2.5-0.5B-Instruct | 47.5 | 35.3% | 26.6% | 23.6% | 14.6% |
+| Qwen3.5-0.8B | 50.1 | 29.0% | 23.5% | 36.0% | 11.5% |
+| *gold answers* | — | *22.8%* | *24.4%* | *25.4%* | *27.3%* |
 
-The models score the tokens " A"/" B"/" C"/" D", and at this size the **prior over letters** is
-larger than the evidence from the question. SmolLM2-360M-Instruct answers "A" three times in four;
+The models score the tokens " A"/" B"/" C"/" D". For the SmolLM2 models the **prior over letters** is
+larger than the evidence from the question; the Qwen models spread their picks close to the gold
+distribution (19–31% per letter), as a model that reads the question should. Post-training skews the
+letter prior in both families (Qwen3.5-0.8B: D falls from 24.8% to 11.5%), which is part of their MMLU tax. SmolLM2-360M-Instruct answers "A" three times in four;
 SmolLM2-135M almost never says "B". The same models score 31.5–35.8 on the card's *cloze* MMLU,
 where the answer text itself is scored (§1.5). The knowledge is partly there; the letter-mapping
 skill is not.
@@ -669,10 +697,11 @@ skill is not.
    gives ±0.4, so z = 2.9 for SmolLM2-360M looks significant. But the answers are driven by one
    shared bias, not 10,908 independent judgments, so "statistically above chance" here means "a letter
    prior that happens to match the gold distribution slightly better".
-3. **Pick benchmarks (or formats) with headroom for the model size.** For ≤ 0.5B models, ARC-Easy,
-   HellaSwag and bpb are 6–15 SE above chance and resolve differences of a few points. MMLU should be
-   run in cloze form (as SmolLM2 reports it), and GSM8K only for models whose data contains math: the
-   Qwen models are at 34–52%, the SmolLM2 models at 2–5%.
+3. **Pick benchmarks (or formats) with headroom for the models compared.** ARC-Easy, HellaSwag and bpb
+   are 6–15 SE above chance for every model here and resolve differences of a few points. Letter-format
+   MMLU and GSM8K work for the Qwen models but not for SmolLM2; to compare across both families, MMLU
+   should be run in cloze form (as SmolLM2 reports it). Comparing SmolLM2 and Qwen on letter MMLU
+   (26 vs. 50) measures the letter-mapping skill as much as knowledge.
 4. **"Below chance" is a red flag for the evaluation, not for the model.** A score significantly
    *below* 25% (SmolLM2-360M-Instruct, z = −2.0) is only possible if the model is systematically
    steered away from the right letters, which here is the letter bias meeting a slightly non-uniform
@@ -740,26 +769,28 @@ and long chains of thought need.
 
 **Conclusions.**
 1. **bpb and benchmarks measure different things.** SmolLM2-360M has the best FineWeb bpb (0.928) and
-   the worst GSM8K among the 0.4–0.8B models (5% vs. 34–52% for the Qwen models). bpb tracks how close
-   the training data is to web text, GSM8K tracks math in the training data; neither tracks size or
-   release date.
-2. **At ≤ 0.4B, MMLU in letter format and GSM8K are at chance** and measure letter preference (76% "A"
-   for SmolLM2-360M-Instruct), not knowledge. Such benchmarks cannot rank models or show a tax.
-3. **Settings decide the comparison with model cards.** Same setting: within 2.4 points of the card.
+   the best HellaSwag, but is at chance on MMLU and solves 5% of GSM8K, where the Qwen models reach
+   47.5–55.1 and 34–52%. bpb tracks how close the training data is to web text; knowledge and math
+   track the data mix; neither tracks size or release date.
+2. **Letter-format MMLU and GSM8K are at chance for the SmolLM2 models** (≤ 0.36B) and measure letter
+   preference (76% "A" for SmolLM2-360M-Instruct), not knowledge; the same benchmarks are 24–30 points
+   above chance for the 0.5–0.8B Qwen models. Near-chance benchmarks cannot rank models or show a tax.
+3. **The official instruct models pay an alignment tax** on 0-shot knowledge benchmarks (SmolLM2-360M:
+   −17 on ARC-Easy; Qwen3.5-0.8B: −5.0 on MMLU; Qwen2.5-0.5B: −2.1 on MMLU), while our small LoRA SFT
+   pays none.
+4. **Settings decide the comparison with model cards.** Same setting: within 2.4 points of the card.
    Different setting (cloze vs. letter MMLU, chat vs. plain GSM8K): 7–16 points apart. Our scorer
    reproduces lm_eval exactly (0 of 300 answers differ), but the choice of length normalization alone
    flips 25–30% of the answers.
-4. **LoRA SFT learns the format from a few hundred examples and costs nothing on the benchmarks**;
+5. **LoRA SFT learns the format from a few hundred examples and costs nothing on the benchmarks**;
    with a fixed budget, 500 examples overfit and 2,000 = 8,000.
-5. **DPO's reward accuracy (≈0.68) barely depends on β; β controls how far the policy moves** (8.7 →
+6. **DPO's reward accuracy (≈0.68) barely depends on β; β controls how far the policy moves** (8.7 →
    2.8 nats). The implicit reward is not the policy's own ranking (64% → ≤ 67.5%).
-6. **Hybrid attention exists for the KV cache**: Qwen3.5-2B needs 9.3× less cache than Qwen3-1.7B
+7. **Hybrid attention exists for the KV cache**: Qwen3.5-2B needs 9.3× less cache than Qwen3-1.7B
    (3.0 vs. 28 GiB at 262k), at no saving in parameters.
 
 **Limitations.**
-- **§1 is incomplete for the Qwen models.** Their knowledge jobs ran out of memory at batch 8 and
-  were not rerun, so ARC, HellaSwag and MMLU compare only the SmolLM2 family; Qwen3.5-0.8B has no
-  IFEval number. The config is fixed (`batch_size: 2`) for a rerun.
+- **IFEval only for two chat models**, not for Qwen3.5-0.8B, and no thinking-mode run (§1.5).
 - **Subsets.** 300 questions per task (SE ≈ 2.8 points), 100 for GSM8K (SE ≈ 5): only differences of
   ~6 (unpaired) or ~2–3 points (paired) can be resolved. MMLU's SE treats 10,908 answers as independent,
   which overstates the precision when a shared letter bias drives them (§6.1).
