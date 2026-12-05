@@ -11,6 +11,7 @@ import math
 import numpy as np
 import pytest
 import torch
+import torch.nn.functional as F
 
 from nanolm.config import ModelConfig, TrainConfig, load_config
 from nanolm.data import ByteTokenizer, CharTokenizer, byte_lut_tensors, count_bytes
@@ -35,6 +36,10 @@ GOLF_FEATURES = {
     "recurrence": dict(recur_layers=[1, 2], recur_times=2),
     "learned_pos_layernorm": dict(pos="learned", norm="layernorm", mlp="gelu", bias=True),
     "swiglu": dict(mlp="swiglu"),
+    # HW 4 additions
+    "canon": dict(canon_kernel=4),
+    "canon_golf": dict(canon_kernel=3, qk_norm=True, zero_init_proj=True, unet_skips=True, resid_mix=True),
+    "mtp": dict(mtp_heads=2),               # eval mode: heads inactive; training mode tested below
 }
 
 
@@ -59,6 +64,70 @@ def test_causality(feature):
         a, b = model(x), model(x2)
     assert torch.allclose(a[:, :15], b[:, :15], atol=1e-5), f"{feature}: future tokens leak into the past"
     assert not torch.allclose(a[:, 15:], b[:, 15:]), f"{feature}: model ignores its input"
+
+
+def _perturbed(cfg):
+    torch.manual_seed(0)
+    model = build_model(cfg)
+    with torch.no_grad():
+        for p in model.parameters():
+            p.add_(0.05 * torch.randn_like(p))
+    return model
+
+
+def test_mtp_heads_are_causal():
+    """In training mode the MTP heads add logits for t+2, t+3: those at position t must still only
+    see tokens <= t (else the auxiliary loss would train on leaked targets)."""
+    model = _perturbed(small_cfg(mtp_heads=2, qk_norm=True, zero_init_proj=True, unet_skips=True)).train()
+    x = torch.randint(0, 97, (2, 24))
+    x2 = x.clone()
+    x2[:, 15:] = torch.randint(0, 97, (2, 9))
+    with torch.no_grad():
+        model(x)
+        a = model.mtp_logits()
+        model(x2)
+        b = model.mtp_logits()
+    for k, (la, lb) in enumerate(zip(a, b), start=1):
+        assert la.shape[1] == 24 - k
+        assert torch.allclose(la[:, :15], lb[:, :15], atol=1e-5), f"MTP head {k}: future leaks into the past"
+        assert not torch.allclose(la[:, 15:], lb[:, 15:]), f"MTP head {k} ignores its input"
+
+
+def test_mtp_targets_are_t_plus_1_plus_k():
+    """Head k at position t is scored against token t+1+k of the original sequence."""
+    model = _perturbed(small_cfg(mtp_heads=2, mtp_weight=1.0)).train()
+    seq = torch.randint(0, 97, (2, 25))
+    x, y = seq[:, :-1], seq[:, 1:]
+    with torch.no_grad():
+        model(x)
+        logits = model.mtp_logits()
+        model(x)
+        got = model.mtp_loss(y)
+    T = x.size(1)
+    want = torch.stack([F.cross_entropy(logits[k - 1].reshape(-1, 97), seq[:, 1 + k:1 + k + T - k].reshape(-1))
+                        for k in (1, 2)]).mean()
+    assert torch.allclose(got, want, atol=1e-6)
+
+
+def test_mtp_heads_dropped_before_eval_and_export():
+    """drop_mtp() must not change the next-token logits, and the checkpoint / artifact must not
+    contain the heads (they would cost bytes); a fresh MTP model loads the dropped checkpoint."""
+    cfg = small_cfg(mtp_heads=1, zero_init_proj=True, qk_norm=True)
+    model = _perturbed(cfg).eval()
+    x = torch.randint(0, 97, (2, 24))
+    with torch.no_grad():
+        before = model(x)
+        model.drop_mtp()
+        after = model(x)
+    assert torch.equal(before, after)
+    sd = model.state_dict()
+    assert not any(k.startswith("mtp.") for k in sd)
+    _, deq = export_artifact(model, 8, "zlib")
+    assert not any(k.startswith("mtp.") for k in deq)
+    fresh = build_model(cfg).eval()
+    fresh.load_state_dict(sd)                 # strict: drops its own freshly built heads
+    with torch.no_grad():
+        assert torch.equal(fresh(x), after)
 
 
 @pytest.mark.parametrize("arch", ["rnn", "gru", "lstm", "lstm_scratch", "gru_scratch"])

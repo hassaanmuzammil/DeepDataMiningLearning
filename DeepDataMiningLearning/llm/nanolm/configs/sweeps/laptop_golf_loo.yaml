@@ -1,0 +1,22 @@
+# HW 4, Phase 3: the final stack and the stack minus ONE technique, for each technique (3 seeds each).
+# Compare bpb(stack - i) - bpb(stack) with technique i's effect alone (laptop_golf_single).
+#     python -m nanolm.sweep --sweep nanolm/configs/sweeps/laptop_golf_loo.yaml
+name: laptop_golf_loo
+base: ../part4/G1_final_stack.yaml
+seeds: [1337, 42, 7]
+runs:
+  - name: stack
+  - name: no_deeper8_int6         # back to 6 layers at int8; recurrence back to the middle of 6 layers
+    overrides: {model.n_layers: 6, export.quant_bits: 8, model.recur_layers: [2, 3]}
+  - name: no_xsa
+    overrides: {model.xsa_last_n: 0}
+  - name: no_leaky_relu2
+    overrides: {model.mlp: relu2}
+  - name: no_value_residual
+    overrides: {model.value_residual: false}
+  - name: no_canon
+    overrides: {model.canon_kernel: 0}
+  - name: no_depth_recur
+    overrides: {model.recur_layers: []}
+  - name: no_mtp
+    overrides: {model.mtp_heads: 0}

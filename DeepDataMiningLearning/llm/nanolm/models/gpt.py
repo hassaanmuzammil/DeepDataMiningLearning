@@ -23,6 +23,9 @@ does and where it came from, so students can switch it on in a YAML file and mea
   recur_layers            depth recurrence: re-run a band of layers (weight reuse)  records 03-31+
   parallel_from           attention and MLP read the same input (GPT-J/PaLM style)  records 03-31+
   attn_gate               per-head sigmoid gate on attention output                 records 04-19+
+  mtp_heads               multi-token prediction: extra heads predict t+2, t+3, ... DeepSeek-V3 / HW 4
+                          (training-only auxiliary loss; dropped before eval and export)
+  canon_kernel            causal depthwise conv on the attention input              "Canon layers" / HW 4
 """
 from __future__ import annotations
 
@@ -201,6 +204,43 @@ class MLP(nn.Module):
         return self.proj(h)
 
 
+# ============================================================================ HW 4 add-ons
+class CanonConv(nn.Module):
+    """h_t <- h_t + sum_{j<k} w_j * h_{t-j}  (per channel): a short causal depthwise convolution.
+
+    Idea from Allen-Zhu's "Canon layers" (Physics of Language Models, part 4.1): give every block a
+    cheap, learnable look-back over the last k tokens, so attention does not have to spend heads on
+    local n-gram mixing. SmearGate is the k=2, embedding-only special case. Costs D*k parameters per
+    block. Zero-initialized, so each block starts exactly as without it. The left pad of k-1 zeros
+    is what keeps it causal (tested in test_causality)."""
+
+    def __init__(self, dim: int, k: int):
+        super().__init__()
+        self.k = k
+        self.weight = nn.Parameter(torch.zeros(dim, 1, k))      # 3-D: Adam, not Muon; fp16 in export
+
+    def forward(self, x):                                        # x: (B, T, D)
+        h = F.pad(x.transpose(1, 2), (self.k - 1, 0))            # pad the PAST only
+        return x + F.conv1d(h, self.weight.to(x.dtype), groups=x.size(-1)).transpose(1, 2)
+
+
+class MTPHead(nn.Module):
+    """One multi-token-prediction head: h -> h + MLP(rms(h)), then the shared (tied) unembedding.
+
+    DeepSeek-V3 uses a full transformer block per extra offset; at 6.6M parameters we use a 1x MLP
+    so the head is cheap. It only shapes the training signal: it is removed before evaluation and
+    export (GPT.drop_mtp), so it costs no artifact bytes."""
+
+    def __init__(self, dim: int, bias: bool):
+        super().__init__()
+        self.fc = Linear(dim, dim, bias=bias)
+        self.proj = Linear(dim, dim, bias=bias)
+        self.proj._is_out_proj = True                            # zero-init with zero_init_proj
+
+    def forward(self, x):
+        return x + self.proj(F.relu(self.fc(rms(x))).square())
+
+
 # ===================================================================================== block
 class Block(nn.Module):
     def __init__(self, cfg, layer: int):
@@ -216,6 +256,7 @@ class Block(nn.Module):
         self.resid_mix = nn.Parameter(torch.stack([torch.ones(D), torch.zeros(D)])) if cfg.resid_mix else None
         self.in_scale = 1.0 / math.sqrt(layer + 1) if cfg.ln_scale else 1.0
         self.parallel = 0 <= cfg.parallel_from <= layer
+        self.canon = CanonConv(D, cfg.canon_kernel) if cfg.canon_kernel > 0 else None
 
     def _scale(self, s, h):
         return h if s is None else s.to(h.dtype) * h
@@ -224,7 +265,10 @@ class Block(nn.Module):
         if self.resid_mix is not None:
             m = self.resid_mix.to(x.dtype)
             x = m[0] * x + m[1] * x0
-        a, v = self.attn(self.attn_norm(x) * self.in_scale, v0)
+        h = self.attn_norm(x) * self.in_scale
+        if self.canon is not None:
+            h = self.canon(h)
+        a, v = self.attn(h, v0)
         if self.parallel:                     # both branches read the same x
             m = self.mlp(self.mlp_norm(x) * self.in_scale)
             return x + self.drop(self._scale(self.attn_scale, a)) + self.drop(self._scale(self.mlp_scale, m)), v
@@ -283,6 +327,9 @@ class GPT(nn.Module):
         self.blocks = nn.ModuleList([Block(cfg, i) for i in range(L)])
         self.final_norm = make_norm(cfg.norm, D, cfg.bias)
         self.lm_head = None if cfg.tie_embeddings else Linear(D, V, bias=False)
+        # Multi-token prediction: head k (k = 1..mtp_heads) predicts token t+1+k from position t.
+        self.mtp = nn.ModuleList([MTPHead(D, cfg.bias) for _ in range(cfg.mtp_heads)]) if cfg.mtp_heads else None
+        self._mtp_x = None                     # last hidden state of the latest training forward
 
         # U-Net: layer i < L//2 is an "encoder" layer; decoder layer L//2 + j receives the output
         # of encoder layer L//2 - 1 - j through a learnable per-channel weight.
@@ -353,6 +400,11 @@ class GPT(nn.Module):
             if self.skip_src:
                 enc_out[i] = x
             visited.add(i)
+        if self.mtp is not None and self.training:
+            self._mtp_x = x                    # read by mtp_loss() right after this forward
+        return self._unembed(x)
+
+    def _unembed(self, x):
         x = self.final_norm(x)
         w = self.tok_emb.weight if self.lm_head is None else self.lm_head.weight
         logits = F.linear(x, w.to(x.dtype)).float()
@@ -361,11 +413,39 @@ class GPT(nn.Module):
             logits = c * torch.tanh(logits / c)
         return logits
 
+    # ------------------------------------------------------------- multi-token prediction
+    def mtp_logits(self) -> list[torch.Tensor]:
+        """Logits of every MTP head for the latest training forward. Head k at position t predicts
+        token t+1+k, so it only has positions 0..T-1-k. Each uses only the hidden state at t, which
+        is causal, so the MTP logits at t cannot depend on tokens after t (tested)."""
+        x = self._mtp_x
+        return [self._unembed(head(x[:, :-k])) for k, head in enumerate(self.mtp, start=1)]
+
+    def mtp_loss(self, y: torch.Tensor) -> torch.Tensor:
+        """mtp_weight * mean over heads of CE(head k at t, y[t+k]); y[t] is the token at t+1."""
+        losses = []
+        for k, logits in enumerate(self.mtp_logits(), start=1):
+            losses.append(F.cross_entropy(logits.reshape(-1, logits.size(-1)), y[:, k:].reshape(-1)))
+        self._mtp_x = None
+        return self.cfg.mtp_weight * torch.stack(losses).mean()
+
+    def drop_mtp(self):
+        """Remove the training-only MTP heads: evaluation, the artifact and the checkpoint never see them."""
+        self.mtp, self._mtp_x = None, None
+
+    def load_state_dict(self, state_dict, strict: bool = True, assign: bool = False):
+        # a checkpoint saved after drop_mtp() has no "mtp." keys: drop the freshly built heads too
+        if self.mtp is not None and not any(k.startswith("mtp.") for k in state_dict):
+            self.drop_mtp()
+        return super().load_state_dict(state_dict, strict=strict, assign=assign)
+
     # -------------------------------------------------------------------------- utilities
     def matrix_params(self):
-        """2-D hidden weights (Muon-eligible): everything 2-D inside the blocks."""
-        return [p for n, p in self.blocks.named_parameters()
-                if p.ndim == 2 and min(p.shape) > 2 and "resid_mix" not in n]
+        """2-D hidden weights (Muon-eligible): everything 2-D inside the blocks (and the MTP heads)."""
+        named = list(self.blocks.named_parameters())
+        if self.mtp is not None:
+            named += list(self.mtp.named_parameters())
+        return [p for n, p in named if p.ndim == 2 and min(p.shape) > 2 and "resid_mix" not in n]
 
     def set_qat(self, bits: int):
         for m in self.blocks.modules():

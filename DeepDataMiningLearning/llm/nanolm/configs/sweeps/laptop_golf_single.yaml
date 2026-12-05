@@ -1,0 +1,39 @@
+# HW 4, Phases 1-2: the L5 golf-mini baseline (3 seeds) and every technique switched on ALONE (3 seeds each).
+# Budget = L5 (2500 steps x 16,384 tokens = 41M tokens). Final val bpb on the first 2,097,152 val tokens.
+# Evaluation-only levers (sliding-window stride, quantization bits) need no training: nanolm.compress on baseline.
+#     python -m nanolm.sweep --sweep nanolm/configs/sweeps/laptop_golf_single.yaml
+name: laptop_golf_single
+base: ../laptop/L5_golf_mini.yaml
+seeds: [1337, 42, 7]
+runs:
+  - name: baseline
+  - name: baseline_fp32           # control: the tutorial's reference numbers are fp32, ours are bf16
+    overrides: {precision: fp32}
+  # --- architecture (tutorial §4.3 / §4.8) ---
+  - name: leaky_relu2
+    overrides: {model.mlp: leaky_relu2}
+  - name: depth_recur
+    overrides: {model.recur_layers: [2, 3], model.recur_start_frac: 0.35}
+  - name: value_residual
+    overrides: {model.value_residual: true}
+  - name: xsa3
+    overrides: {model.xsa_last_n: 3}
+  - name: mlp3x
+    overrides: {model.mlp_mult: 3}
+  - name: qk_gain4
+    overrides: {model.qk_gain_init: 4.0}
+  # --- bytes -> capacity: int6 frees ~27% of the bytes; spend them on 2 more layers ---
+  - name: deeper8_int6
+    overrides: {model.n_layers: 8, export.quant_bits: 6}
+  # --- optimizer ---
+  - name: muon_mom97
+    overrides: {train.muon_momentum: 0.97}
+  - name: ema
+    overrides: {train.ema_decay: 0.997}
+  # --- new ideas (HW 4; not in the tutorial): config keys added to models/gpt.py ---
+  - name: mtp1                    # multi-token prediction, 1 extra head (t+2), training only: 0 artifact bytes
+    overrides: {model.mtp_heads: 1, model.mtp_weight: 0.3}
+  - name: mtp1_w01                # same, DeepSeek-V3's later-training weight
+    overrides: {model.mtp_heads: 1, model.mtp_weight: 0.1}
+  - name: canon4                  # causal depthwise conv (k=4) on each block's attention input
+    overrides: {model.canon_kernel: 4}

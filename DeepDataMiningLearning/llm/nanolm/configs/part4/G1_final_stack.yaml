@@ -1,0 +1,20 @@
+# HW 4 final stack: L5 + every technique that was negative on all 3 seeds in laptop_golf_single
+# (8 layers paid for by int6, XSA, LeakyReLU^2, value residual, Canon conv, depth recurrence, MTP w=0.1)
+# + sliding-window eval. Same budget as L5: 2500 steps x 16,384 tokens = 41M tokens.
+#     python -m nanolm.train -c nanolm/configs/part4/G1_final_stack.yaml
+defaults: [../laptop/L5_golf_mini.yaml]
+name: G1_final_stack
+model:
+  n_layers: 8                # +2 layers: int6 frees the bytes (8.67M params, ~5.9 MB)
+  mlp: leaky_relu2
+  xsa_last_n: 3
+  value_residual: true
+  recur_layers: [3, 4]       # the middle band of 8 layers ([2, 3] was the middle of 6)
+  recur_start_frac: 0.35
+  canon_kernel: 4            # HW 4 new idea: causal depthwise conv on the attention input
+  mtp_heads: 1               # HW 4 new idea: multi-token prediction (training only, 0 artifact bytes)
+  mtp_weight: 0.1
+eval:
+  sliding_stride: 64
+export:
+  quant_bits: 6

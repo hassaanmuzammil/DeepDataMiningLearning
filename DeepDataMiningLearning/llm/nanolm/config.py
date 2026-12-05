@@ -91,6 +91,10 @@ class ModelConfig:
     bigram_dim: int = 128
     value_residual: bool = False         # mix layer-0 values into every later layer
     attn_gate: bool = False              # per-head sigmoid gate on the attention output
+    # HW 4 additions (not in the tutorial's golf study)
+    mtp_heads: int = 0                   # >0: multi-token prediction heads (t+2, t+3, ...), training only
+    mtp_weight: float = 0.3              # weight of the mean MTP loss added to the next-token loss
+    canon_kernel: int = 0                # >0: causal depthwise conv (kernel k) on each block's attention input
 
 
 # ---------------------------------------------------------------------------- train

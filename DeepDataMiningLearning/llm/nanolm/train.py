@@ -133,6 +133,10 @@ def train(cfg) -> dict:
     if ddp:
         fwd = torch.nn.parallel.DistributedDataParallel(fwd, device_ids=[dinfo.device.index]
                                                         if dinfo.type == "cuda" else None)
+    mtp_on = getattr(model, "mtp", None) is not None
+    if mtp_on and master:
+        print(f"[model] MTP ON: {len(model.mtp)} head(s), weight {cfg.model.mtp_weight} "
+              f"(training only; dropped before eval/export)")
     use_scaler = dinfo.type == "cuda" and dinfo.amp_dtype == torch.float16
     scaler = torch.amp.GradScaler("cuda", enabled=use_scaler)
 
@@ -200,11 +204,13 @@ def train(cfg) -> dict:
             with sync_ctx:
                 with autocast_ctx(dinfo):
                     logits = fwd(x)
+                    aux = model.mtp_loss(y) if mtp_on else None   # HW 4: multi-token prediction
                 if tc.loss_on == "last":           # teaching contrast: one target per window
                     loss = F.cross_entropy(logits[:, -1].float(), y[:, -1])
                 else:                              # standard: every position predicts its next token
                     loss = F.cross_entropy(logits.float().view(-1, logits.size(-1)), y.reshape(-1))
-                scaler.scale(loss / A).backward()
+                # the logged loss stays the next-token loss, comparable across runs
+                scaler.scale((loss if aux is None else loss + aux) / A).backward()
             loss_acc += loss.detach()
             loss_n += 1
         if tc.grad_clip > 0:
@@ -244,6 +250,13 @@ def train(cfg) -> dict:
         model.load_state_dict(ema.state_dict_for(model))
     if hasattr(model, "set_qat"):
         model.set_qat(0)
+    if mtp_on:                                 # training-only heads: not part of the evaluated/exported model
+        n_params_train = n_params
+        model.drop_mtp()
+        n_params = count_params(model)
+        n_params_ne = count_params(model, exclude_embeddings=True)
+        if master:
+            print(f"[model] MTP heads dropped: {n_params_train:,} -> {n_params:,} params")
     ev = cfg.eval
     eT = ev.eval_seq_len or T
     val = data.val_windows(eT, ev.final_eval_tokens)
@@ -252,6 +265,8 @@ def train(cfg) -> dict:
                "train_time_sec": round(train_time, 2), "tok_per_sec": round(step * tokens_per_step / max(train_time, 1e-9)),
                "peak_mem_mb": round(memory_mb(dinfo), 1), "device": str(dinfo), "world_size": world,
                "dataset": data_meta["dataset"], "tokenizer": data_meta["spec"]}
+    if mtp_on:
+        metrics["params_train"] = n_params_train
     t0 = time.perf_counter()
     r = evaluate(model, val, eT, ev.batch_size, luts, dinfo, rank=rank, world=world)
     metrics.update({f"val_{k}": v for k, v in r.items()})
